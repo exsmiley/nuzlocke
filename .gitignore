@@ -215,3 +215,5 @@ test-mgba
 
 # macOS
 .DS_Store
+# Test binary
+cmd/test/test
