@@ -209,6 +209,8 @@ if err != nil {
 
 ### Save Data Management
 
+**Important**: Save data refers to the cartridge battery save (SRAM/Flash/EEPROM) that games write to when you use the in-game save menu. This is different from save states.
+
 #### `(*Core) LoadSaveFile(path string) error`
 Loads a .sav file for persistent game data (not a save state, but the in-game save).
 
@@ -224,6 +226,42 @@ if core.AutoloadSave() {
     fmt.Println("Save file loaded")
 }
 ```
+
+#### `(*Core) SavedataClone() ([]byte, error)`
+Extracts the current in-game save data from cartridge memory. Returns empty slice if game hasn't saved yet.
+
+```go
+data, _ := core.SavedataClone()
+fmt.Printf("Save data: %d bytes\n", len(data))
+```
+
+#### `(*Core) SavedataRestore(data []byte) error`
+Restores in-game save data to cartridge memory.
+
+```go
+err := core.SavedataRestore(data)
+```
+
+#### `(*Core) SaveToFile(path string) error`
+Writes current in-game save data to a .sav file.
+
+```go
+// After game has saved via in-game menu:
+core.SaveToFile("games/emerald.sav")
+```
+
+#### `(*Core) SaveToGameFile(romPath string) error`
+Saves to .sav file with same name as ROM.
+
+```go
+core.SaveToGameFile("games/emerald.gba")  // Creates emerald.sav
+```
+
+**⚠️ Important Notes:**
+- `SavedataClone()` only returns data if the game has written to save memory
+- You must call `SaveToFile()` before closing the emulator to persist in-game saves
+- For automatic persistence, call `SaveToFile()` periodically or on exit
+- Pokemon games typically use Flash memory (128 KB)
 
 ### Game Information
 

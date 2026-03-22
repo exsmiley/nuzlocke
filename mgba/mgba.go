@@ -98,9 +98,19 @@ int loadStateFromBuffer(struct mCore* core, const void* buffer) {
     return core->loadState(core, buffer) ? 1 : 0;
 }
 
-// Save data helper
+// Save data helpers
 int loadSaveFile(struct mCore* core, const char* path) {
     return mCoreLoadSaveFile(core, path, false) ? 1 : 0;
+}
+
+// Clone save data (SRAM/Flash/EEPROM) to a buffer
+size_t savedataClone(struct mCore* core, void** buffer) {
+    return core->savedataClone(core, buffer);
+}
+
+// Restore save data from a buffer
+int savedataRestore(struct mCore* core, const void* buffer, size_t size) {
+    return core->savedataRestore(core, buffer, size, true) ? 1 : 0;
 }
 
 // Game info helpers
@@ -151,6 +161,7 @@ void getROMChecksum(struct mCore* core, uint32_t* crc32) {
 import "C"
 import (
 	"fmt"
+	"os"
 	"unsafe"
 )
 
@@ -361,6 +372,66 @@ func (c *Core) LoadSaveFile(path string) error {
 // For example, if ROM is "game.gba", it will try to load "game.sav"
 func (c *Core) AutoloadSave() bool {
 	return bool(C.mCoreAutoloadSave(c.core))
+}
+
+// SavedataClone extracts the current in-game save data (SRAM/Flash/EEPROM)
+// This is what gets written when the game saves (not a save state)
+// Returns the save data as a byte slice
+// Note: Returns empty slice if no save data is allocated (fresh ROM)
+func (c *Core) SavedataClone() ([]byte, error) {
+	var buffer unsafe.Pointer
+	size := C.savedataClone(c.core, &buffer)
+
+	if size == 0 || buffer == nil {
+		// No save data allocated - this is normal for fresh ROMs
+		return []byte{}, nil
+	}
+
+	// Copy from C memory to Go memory
+	saveData := C.GoBytes(buffer, C.int(size))
+
+	// Free the C-allocated buffer
+	C.free(buffer)
+
+	return saveData, nil
+}
+
+// SavedataRestore loads in-game save data from a byte slice
+// This is the complement to SavedataClone
+func (c *Core) SavedataRestore(data []byte) error {
+	if len(data) == 0 {
+		return fmt.Errorf("save data buffer is empty")
+	}
+
+	if C.savedataRestore(c.core, unsafe.Pointer(&data[0]), C.size_t(len(data))) == 0 {
+		return fmt.Errorf("failed to restore save data")
+	}
+
+	return nil
+}
+
+// SaveToFile writes the current in-game save data to a file
+// This persists what the game saved (via the in-game save menu)
+// Returns nil if no save data exists (nothing to save)
+func (c *Core) SaveToFile(path string) error {
+	data, err := c.SavedataClone()
+	if err != nil {
+		return err
+	}
+
+	if len(data) == 0 {
+		return fmt.Errorf("no save data to write")
+	}
+
+	return os.WriteFile(path, data, 0644)
+}
+
+// SaveToGameFile saves to a .sav file with the same name as the loaded ROM
+// For example, if ROM is "game.gba", saves to "game.sav"
+func (c *Core) SaveToGameFile(romPath string) error {
+	// Replace .gba extension with .sav
+	savePath := romPath[:len(romPath)-4] + ".sav"
+	return c.SaveToFile(savePath)
 }
 
 // Game Information
