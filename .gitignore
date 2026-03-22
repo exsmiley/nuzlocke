@@ -209,3 +209,9 @@ __marimo__/
 # Game ROMs
 # Pokemon ROM files are not included in version control to respect intellectual property
 games/
+
+# Compiled binaries
+test-mgba
+
+# macOS
+.DS_Store
