@@ -84,6 +84,69 @@ void busWrite32(struct mCore* core, uint32_t address, uint32_t value) {
 void getPixels(struct mCore* core, const void** buffer, size_t* stride) {
     core->getPixels(core, buffer, stride);
 }
+
+// Save state helpers
+size_t stateSize(struct mCore* core) {
+    return core->stateSize(core);
+}
+
+int saveStateToBuffer(struct mCore* core, void* buffer) {
+    return core->saveState(core, buffer) ? 1 : 0;
+}
+
+int loadStateFromBuffer(struct mCore* core, const void* buffer) {
+    return core->loadState(core, buffer) ? 1 : 0;
+}
+
+// Save data helper
+int loadSaveFile(struct mCore* core, const char* path) {
+    return mCoreLoadSaveFile(core, path, false) ? 1 : 0;
+}
+
+// Game info helpers
+void getGameTitle(struct mCore* core, char* title) {
+    core->getGameTitle(core, title);
+}
+
+void getGameCode(struct mCore* core, char* code) {
+    core->getGameCode(core, code);
+}
+
+// Frame counting helpers
+uint32_t frameCounter(struct mCore* core) {
+    return core->frameCounter(core);
+}
+
+int32_t frequency(struct mCore* core) {
+    return core->frequency(core);
+}
+
+// Single step helper
+void stepCore(struct mCore* core) {
+    core->step(core);
+}
+
+// Additional input helpers
+void addKeys(struct mCore* core, uint32_t keys) {
+    core->addKeys(core, keys);
+}
+
+void clearKeys(struct mCore* core, uint32_t keys) {
+    core->clearKeys(core, keys);
+}
+
+uint32_t getKeys(struct mCore* core) {
+    return core->getKeys(core);
+}
+
+// ROM info helpers
+size_t romSize(struct mCore* core) {
+    return core->romSize(core);
+}
+
+void getROMChecksum(struct mCore* core, uint32_t* crc32) {
+    core->checksum(core, crc32, 0); // 0 = mCHECKSUM_CRC32
+}
 */
 import "C"
 import (
@@ -243,4 +306,144 @@ func (c *Core) Close() {
 		C.mCoreConfigDeinit(&c.core.config)
 		c.core = nil
 	}
+}
+
+// Save State Management
+
+// StateSize returns the size of a save state in bytes
+func (c *Core) StateSize() int {
+	return int(C.stateSize(c.core))
+}
+
+// SaveState saves the current emulator state to a byte slice
+func (c *Core) SaveState() ([]byte, error) {
+	size := c.StateSize()
+	if size == 0 {
+		return nil, fmt.Errorf("state size is 0")
+	}
+
+	state := make([]byte, size)
+	if C.saveStateToBuffer(c.core, unsafe.Pointer(&state[0])) == 0 {
+		return nil, fmt.Errorf("failed to save state")
+	}
+
+	return state, nil
+}
+
+// LoadState restores the emulator state from a byte slice
+func (c *Core) LoadState(state []byte) error {
+	if len(state) == 0 {
+		return fmt.Errorf("state buffer is empty")
+	}
+
+	if C.loadStateFromBuffer(c.core, unsafe.Pointer(&state[0])) == 0 {
+		return fmt.Errorf("failed to load state")
+	}
+
+	return nil
+}
+
+// Save Data Management
+
+// LoadSaveFile loads a .sav file for persistent game data
+func (c *Core) LoadSaveFile(path string) error {
+	cPath := C.CString(path)
+	defer C.free(unsafe.Pointer(cPath))
+
+	if C.loadSaveFile(c.core, cPath) == 0 {
+		return fmt.Errorf("failed to load save file: %s", path)
+	}
+
+	return nil
+}
+
+// AutoloadSave automatically loads a save file with the same name as the ROM
+// For example, if ROM is "game.gba", it will try to load "game.sav"
+func (c *Core) AutoloadSave() bool {
+	return bool(C.mCoreAutoloadSave(c.core))
+}
+
+// Game Information
+
+// GetGameTitle returns the game title from the ROM header
+func (c *Core) GetGameTitle() string {
+	// GBA game titles are 12 characters max
+	title := make([]byte, 13)
+	C.getGameTitle(c.core, (*C.char)(unsafe.Pointer(&title[0])))
+
+	// Find null terminator
+	for i, b := range title {
+		if b == 0 {
+			return string(title[:i])
+		}
+	}
+	return string(title[:12])
+}
+
+// GetGameCode returns the 4-character game code from ROM header
+// For example, Pokemon Emerald is "BPEE"
+func (c *Core) GetGameCode() string {
+	code := make([]byte, 5)
+	C.getGameCode(c.core, (*C.char)(unsafe.Pointer(&code[0])))
+
+	// Find null terminator
+	for i, b := range code {
+		if b == 0 {
+			return string(code[:i])
+		}
+	}
+	return string(code[:4])
+}
+
+// Frame Counting & Performance
+
+// FrameCounter returns the number of frames that have been executed
+func (c *Core) FrameCounter() uint32 {
+	return uint32(C.frameCounter(c.core))
+}
+
+// Frequency returns the CPU frequency in Hz
+func (c *Core) Frequency() int32 {
+	return int32(C.frequency(c.core))
+}
+
+// Single Stepping
+
+// Step runs a single CPU instruction
+// Useful for debugging or very fine-grained control
+func (c *Core) Step() {
+	C.stepCore(c.core)
+}
+
+// Input Helpers
+
+// AddKeys adds buttons to the current input state without clearing others
+// Useful for adding a button press while keeping others held
+func (c *Core) AddKeys(keys uint32) {
+	C.addKeys(c.core, C.uint32_t(keys))
+}
+
+// ClearKeys removes specific buttons from the current input state
+// Useful for releasing specific buttons while keeping others held
+func (c *Core) ClearKeys(keys uint32) {
+	C.clearKeys(c.core, C.uint32_t(keys))
+}
+
+// GetKeys returns the current input state
+func (c *Core) GetKeys() uint32 {
+	return uint32(C.getKeys(c.core))
+}
+
+// ROM Information
+
+// ROMSize returns the size of the loaded ROM in bytes
+func (c *Core) ROMSize() int {
+	return int(C.romSize(c.core))
+}
+
+// GetChecksum returns the CRC32 checksum of the loaded ROM
+func (c *Core) GetChecksum() uint32 {
+	var crc32 C.uint32_t
+	C.getROMChecksum(c.core, &crc32)
+	return uint32(crc32)
 }

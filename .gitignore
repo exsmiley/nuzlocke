@@ -212,6 +212,7 @@ games/
 
 # Compiled binaries
 test-mgba
+test-features
 
 # macOS
 .DS_Store

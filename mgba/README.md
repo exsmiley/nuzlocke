@@ -137,6 +137,32 @@ core.SetKeys(mgba.KeyA | mgba.KeyStart)
 core.SetKeys(0)
 ```
 
+#### `(*Core) AddKeys(keys uint32)`
+Adds buttons to the current input state without clearing others.
+
+```go
+core.SetKeys(mgba.KeyA)     // Press A
+core.AddKeys(mgba.KeyB)     // Also press B (A still pressed)
+```
+
+#### `(*Core) ClearKeys(keys uint32)`
+Removes specific buttons from the current input state.
+
+```go
+core.SetKeys(mgba.KeyA | mgba.KeyB)  // Press both
+core.ClearKeys(mgba.KeyA)            // Release A (B still pressed)
+```
+
+#### `(*Core) GetKeys() uint32`
+Returns the current input state as a bitmask.
+
+```go
+keys := core.GetKeys()
+if keys & mgba.KeyA != 0 {
+    fmt.Println("A button is pressed")
+}
+```
+
 Available keys:
 - `KeyA` - A button
 - `KeyB` - B button
@@ -148,6 +174,110 @@ Available keys:
 - `KeyDown` - D-Pad Down
 - `KeyR` - R trigger
 - `KeyL` - L trigger
+
+### Save States
+
+#### `(*Core) StateSize() int`
+Returns the size of a save state in bytes.
+
+```go
+size := core.StateSize()  // ~388 KB for GBA
+```
+
+#### `(*Core) SaveState() ([]byte, error)`
+Saves the current emulator state to a byte slice. This captures the entire emulator state including CPU registers, RAM, and all internal state.
+
+```go
+state, err := core.SaveState()
+if err != nil {
+    log.Fatal(err)
+}
+// Store state for later...
+```
+
+#### `(*Core) LoadState(state []byte) error`
+Restores the emulator state from a previously saved state. This rewinds the emulator to the exact moment the state was saved.
+
+```go
+err := core.LoadState(state)
+if err != nil {
+    log.Fatal(err)
+}
+```
+
+**Use case**: Checkpoint before risky battles, A/B test different strategies, rewind on failures.
+
+### Save Data Management
+
+#### `(*Core) LoadSaveFile(path string) error`
+Loads a .sav file for persistent game data (not a save state, but the in-game save).
+
+```go
+err := core.LoadSaveFile("games/emerald.sav")
+```
+
+#### `(*Core) AutoloadSave() bool`
+Automatically loads a save file with the same name as the ROM. Returns true if a save was loaded.
+
+```go
+if core.AutoloadSave() {
+    fmt.Println("Save file loaded")
+}
+```
+
+### Game Information
+
+#### `(*Core) GetGameTitle() string`
+Returns the game title from the ROM header (max 12 characters).
+
+```go
+title := core.GetGameTitle()  // "POKEMON EMER"
+```
+
+#### `(*Core) GetGameCode() string`
+Returns the 4-character game code from ROM header.
+
+```go
+code := core.GetGameCode()  // "BPEE" for Pokemon Emerald (US)
+```
+
+#### `(*Core) ROMSize() int`
+Returns the size of the loaded ROM in bytes.
+
+```go
+size := core.ROMSize()  // 16777216 for 16 MB ROM
+```
+
+#### `(*Core) GetChecksum() uint32`
+Returns the CRC32 checksum of the loaded ROM.
+
+```go
+crc := core.GetChecksum()
+fmt.Printf("CRC32: 0x%08X\n", crc)
+```
+
+### Frame Counting & Performance
+
+#### `(*Core) FrameCounter() uint32`
+Returns the number of frames that have been executed since reset.
+
+```go
+frame := core.FrameCounter()
+```
+
+#### `(*Core) Frequency() int32`
+Returns the CPU frequency in Hz (16777216 Hz for GBA).
+
+```go
+freq := core.Frequency()  // 16777216
+```
+
+#### `(*Core) Step()`
+Runs a single CPU instruction. Useful for debugging or very fine-grained control.
+
+```go
+core.Step()  // Execute one instruction
+```
 
 ### Memory Access
 
@@ -205,6 +335,9 @@ func main() {
 
     core.Reset()
 
+    // Load existing save if available
+    core.AutoloadSave()
+
     // Run at ~60 FPS
     ticker := time.NewTicker(time.Second / 60)
     defer ticker.Stop()
@@ -217,6 +350,36 @@ func main() {
         // - Make decisions
         // - Send button inputs
     }
+}
+```
+
+## Example: Save States for Training
+
+```go
+// Save state before a risky battle
+checkpoint, _ := core.SaveState()
+
+// Try strategy A
+for i := 0; i < 100; i++ {
+    core.SetKeys(mgba.KeyA)
+    core.RunFrame()
+}
+resultA := evaluateOutcome(core)
+
+// Rewind and try strategy B
+core.LoadState(checkpoint)
+for i := 0; i < 100; i++ {
+    core.SetKeys(mgba.KeyB)
+    core.RunFrame()
+}
+resultB := evaluateOutcome(core)
+
+// Pick the better strategy
+if resultA > resultB {
+    core.LoadState(checkpoint)
+    executeStrategyA(core)
+} else {
+    executeStrategyB(core)
 }
 ```
 
