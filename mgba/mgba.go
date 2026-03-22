@@ -5,6 +5,8 @@ package mgba
 #cgo LDFLAGS: -L/opt/homebrew/Cellar/mgba/0.10.5_2/lib -lmgba
 
 #include <mgba/core/core.h>
+#include <mgba/core/config.h>
+#include <mgba/gba/core.h>
 #include <mgba-util/vfs.h>
 #include <stdlib.h>
 
@@ -16,6 +18,16 @@ int initCore(struct mCore* core) {
 // Helper function to deinitialize core
 void deinitCore(struct mCore* core) {
     core->deinit(core);
+}
+
+// Helper function to set video buffer
+void setVideoBuffer(struct mCore* core, void* buffer, size_t stride) {
+    core->setVideoBuffer(core, (color_t*)buffer, stride);
+}
+
+// Helper function to set audio buffer size
+void setAudioBufferSize(struct mCore* core, size_t samples) {
+    core->setAudioBufferSize(core, samples);
 }
 
 // Helper function to get video dimensions
@@ -90,18 +102,31 @@ const (
 
 // Core represents an mGBA emulator core
 type Core struct {
-	core *C.struct_mCore
+	core        *C.struct_mCore
+	videoBuffer []byte
 }
 
 // NewCore creates a new emulator core for the specified platform
 func NewCore(platform Platform) (*Core, error) {
-	core := C.mCoreCreate(C.enum_mPlatform(platform))
+	var core *C.struct_mCore
+
+	// Use platform-specific creation for GBA
+	if platform == PlatformGBA {
+		core = C.GBACoreCreate()
+	} else {
+		core = C.mCoreCreate(C.enum_mPlatform(platform))
+	}
+
 	if core == nil {
 		return nil, fmt.Errorf("failed to create core for platform %d", platform)
 	}
 
+	// Initialize config
+	C.mCoreConfigInit(&core.config, nil)
+
 	// Initialize the core
 	if C.initCore(core) == 0 {
+		C.mCoreConfigDeinit(&core.config)
 		return nil, fmt.Errorf("failed to initialize core")
 	}
 
@@ -116,6 +141,20 @@ func (c *Core) LoadFile(path string) error {
 	if !C.mCoreLoadFile(c.core, cPath) {
 		return fmt.Errorf("failed to load ROM file: %s", path)
 	}
+
+	// Get video dimensions
+	width, height := c.GetVideoDimensions()
+
+	// Allocate video buffer (using 32-bit color for simplicity)
+	// GBA native is 15-bit, but mGBA can output 32-bit
+	bufferSize := width * height * 4 // 4 bytes per pixel (RGBA/XRGB)
+	c.videoBuffer = make([]byte, bufferSize)
+
+	// Set video buffer
+	C.setVideoBuffer(c.core, unsafe.Pointer(&c.videoBuffer[0]), C.size_t(width))
+
+	// Set audio buffer size (standard: 2048 samples)
+	C.setAudioBufferSize(c.core, 2048)
 
 	return nil
 }
@@ -201,6 +240,7 @@ func (c *Core) BusWrite32(address uint32, value uint32) {
 func (c *Core) Close() {
 	if c.core != nil {
 		C.deinitCore(c.core)
+		C.mCoreConfigDeinit(&c.core.config)
 		c.core = nil
 	}
 }
