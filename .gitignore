@@ -214,8 +214,13 @@ games/
 test-mgba
 test-features
 test-save
+visualize
 
 # macOS
 .DS_Store
 # Test binary
 cmd/test/test
+
+# Output files
+*.gif
+screenshots/
